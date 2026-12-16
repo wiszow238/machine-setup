@@ -777,6 +777,21 @@ function Set-ZedKeymap {
     Write-Host 'Zed now uses the JetBrains shortcuts'
 }
 
+function Save-WebFile { param($Uri, $Path) Invoke-WebRequest -Uri $Uri -UseBasicParsing -OutFile $Path -ErrorAction Stop }
+
+# pyenv's last release lists nothing newer than Python 3.10, and its own "pyenv
+# update" crashes on current Windows. The project keeps a newer list online.
+function Update-PythonList {
+    $current = Join-Path $env:PYENV '.versions_cache.xml'
+    $new = Join-Path $script:State.TempDir 'python-versions.xml'
+    try {
+        Write-Host "Getting pyenv's newest list of Python versions"
+        Save-WebFile 'https://raw.githubusercontent.com/pyenv-win/pyenv-win/master/pyenv-win/.versions_cache.xml' $new
+        if (@(([xml][IO.File]::ReadAllText($new)).versions.version).Count -lt 500) { throw 'the list looks incomplete' }
+        Copy-Item $new $current -Force
+    } catch { Write-Host "Warning: couldn't get the newest list, so this may be an old Python. $($_.Exception.Message)" }
+}
+
 function Invoke-PostInstall {
     param($Id)
     $dry = $script:State.DryRun
@@ -804,10 +819,8 @@ function Invoke-PostInstall {
         }
         'python' {
             if (Test-ToolOutput 'pyenv' @('versions', '--bare') '^\s*3\.') { Write-Host 'pyenv already has a Python 3 version, leaving it alone'; return }
-            # pyenv comes with an old list of versions, so get today's first.
-            Invoke-Tool 'pyenv' @('update', '--ignore') -AllowFailure
             if ($dry) { Invoke-Tool 'pyenv' @('install', '<latest Python 3>'); return }
-            if ($LASTEXITCODE -ne 0) { Write-Host "pyenv couldn't refresh its list of versions, so this may not be the newest Python" }
+            Update-PythonList
             $latest = Get-ToolOutput 'pyenv' @('install', '--list') | ForEach-Object { $_.Trim() } |
                 Where-Object { $_ -match '^3\.\d+\.\d+$' } | Sort-Object { [version]$_ } | Select-Object -Last 1
             if (-not $latest) { throw 'pyenv could not list Python versions. It relies on VBScript, which some PCs turn off.' }

@@ -163,10 +163,17 @@ try {
     $env:PYENV = Join-Path $dir 'pyenv'
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $env:PYENV 'versions/3.15.2')
     [IO.File]::WriteAllText((Join-Path $env:PYENV 'versions\3.15.2\python.exe'.Replace('\', [IO.Path]::DirectorySeparatorChar)), '')
-    $global:LASTEXITCODE = 0
+    $script:State = [pscustomobject]@{ DryRun = $false; TempDir = $dir }
+    $cache = Join-Path $env:PYENV '.versions_cache.xml'
+    function Save-WebFile { param($Uri, $Path) $null = $Uri; [IO.File]::WriteAllText($Path, $script:Served) }
+    [IO.File]::WriteAllText($cache, 'old')
+    foreach ($page in '<html>Sign in to continue</html>', 'not xml', '<versions><version/></versions>') { $script:Served = $page; Update-PythonList }
+    Check 'python: a bad list is not used' ([IO.File]::ReadAllText($cache)) 'old'
+    $script:Served = "<versions>$('<version/>' * 600)</versions>"
     if ($script:OnWindows) {
-        Check 'python: list refreshed, then the newest release' (Get-RunFor python @()) 'pyenv update --ignore; pyenv install --quiet 3.15.2; pyenv global 3.15.2'
-    }
+        Check 'python: the newest release is picked' (Get-RunFor python @()) 'pyenv install --quiet 3.15.2; pyenv global 3.15.2'
+    } else { Update-PythonList }
+    Check 'python: a good list is used' ([IO.File]::ReadAllText($cache) -ceq $script:Served) $true
     Check 'python: existing version left alone' (Get-RunFor python '3.12.1') ''
     $env:PYENV = ''
     Check 'terraform: no output at all' (Get-RunFor terraform @()) 'tenv tf install latest; tenv tf use latest'
@@ -192,6 +199,9 @@ try {
     Invoke-PostInstall git
     Check 'git: second run changes nothing' $script:Changed $false
     Check 'git: name never overwritten' (& git config --global user.name) 'Test Person'
+} catch {
+    # Without this, a crash would skip the remaining checks and still pass.
+    Write-Host "FAIL  the tests stopped early: $_"; $script:Bad++
 } finally { Remove-Item -Recurse -Force $dir; $env:GIT_CONFIG_GLOBAL = '' }
 if ($script:Bad) { Write-Host "$($script:Bad) failed"; exit 1 }
 Write-Host 'All good'

@@ -79,6 +79,9 @@ jobs:
           }
           $python = "$(@(pyenv global)[0])".Trim()
           Check 'newest Python' ($python -match '^3\.(\d+)' -and [int]$Matches[1] -ge 14) $python
+          $exe = "$env:PYENV\versions\$python\python.exe"; $venv = Join-Path $env:RUNNER_TEMP "venv-$PID"
+          if (Test-Path $exe) { & $exe -m venv $venv }
+          Check 'Python makes a venv with pip' ((Test-Path "$venv\Scripts\pip.exe") -and "$(& "$venv\Scripts\python.exe" --version)" -eq "Python $python") ''
           Check 'zed' ([bool](Get-Command zed -ErrorAction SilentlyContinue)) ''
           Check 'EDITOR' ($env:EDITOR -eq 'zed --wait') $env:EDITOR
           Check 'alias gst' ((git config alias.gst) -eq 'status') ''
