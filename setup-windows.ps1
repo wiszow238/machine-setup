@@ -617,6 +617,13 @@ function Get-ToolOutput {
     @(& $Command @Arguments 2>$null | ForEach-Object { "$_" })
 }
 
+# True if any line a tool prints matches. The inner @() matters: without it, one
+# line that doesn't match would count as a result.
+function Test-ToolOutput {
+    param($Command, [string[]]$Arguments, $Pattern)
+    @(@(Get-ToolOutput $Command $Arguments) -match $Pattern).Count -gt 0
+}
+
 function Get-ScoopVersion {
     param($Package)
     try { (Get-Content -Raw (Join-Path (Get-ScoopRoot) "apps/$(($Package -split '/')[-1])/current/manifest.json") -ErrorAction Stop | ConvertFrom-Json).version } catch { '' }
@@ -791,13 +798,16 @@ function Invoke-PostInstall {
             if ($zed) { Set-GitConfig 'core.editor' 'zed --wait' -IfEmpty }
         }
         'node' {
-            if (@((Get-ToolOutput 'fnm' @('list')) -match 'v\d+\.').Count) { Write-Host 'fnm already has a Node version, leaving it alone'; return }
+            if (Test-ToolOutput 'fnm' @('list') 'v\d+\.') { Write-Host 'fnm already has a Node version, leaving it alone'; return }
             Invoke-Tool 'fnm' @('install', '--lts')
             Invoke-Tool 'fnm' @('default', 'lts-latest')
         }
         'python' {
-            if (@((Get-ToolOutput 'pyenv' @('versions', '--bare')) -match '^\s*3\.').Count) { Write-Host 'pyenv already has a Python 3 version, leaving it alone'; return }
+            if (Test-ToolOutput 'pyenv' @('versions', '--bare') '^\s*3\.') { Write-Host 'pyenv already has a Python 3 version, leaving it alone'; return }
+            # pyenv comes with an old list of versions, so get today's first.
+            Invoke-Tool 'pyenv' @('update', '--ignore') -AllowFailure
             if ($dry) { Invoke-Tool 'pyenv' @('install', '<latest Python 3>'); return }
+            if ($LASTEXITCODE -ne 0) { Write-Host "pyenv couldn't refresh its list of versions, so this may not be the newest Python" }
             $latest = Get-ToolOutput 'pyenv' @('install', '--list') | ForEach-Object { $_.Trim() } |
                 Where-Object { $_ -match '^3\.\d+\.\d+$' } | Sort-Object { [version]$_ } | Select-Object -Last 1
             if (-not $latest) { throw 'pyenv could not list Python versions. It relies on VBScript, which some PCs turn off.' }
@@ -806,11 +816,11 @@ function Invoke-PostInstall {
             Invoke-Tool 'pyenv' @('global', $latest)
         }
         'rust' {
-            if (@((Get-ToolOutput 'rustup' @('toolchain', 'list')) -match '^(stable|beta|nightly|\d)').Count) { Write-Host 'rustup already has a toolchain, leaving it alone'; return }
+            if (Test-ToolOutput 'rustup' @('toolchain', 'list') '^(stable|beta|nightly|\d)') { Write-Host 'rustup already has a toolchain, leaving it alone'; return }
             Invoke-Tool 'rustup' @('default', 'stable')
         }
         'terraform' {
-            if (@((Get-ToolOutput 'tenv' @('tf', 'list')) -match '\d+\.\d+\.\d+').Count) { Write-Host 'tenv already has a Terraform version, leaving it alone'; return }
+            if (Test-ToolOutput 'tenv' @('tf', 'list') '\d+\.\d+\.\d+') { Write-Host 'tenv already has a Terraform version, leaving it alone'; return }
             Invoke-Tool 'tenv' @('tf', 'install', 'latest')
             Invoke-Tool 'tenv' @('tf', 'use', 'latest')
         }

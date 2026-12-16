@@ -77,6 +77,8 @@ jobs:
               if (Get-Command $tool -ErrorAction SilentlyContinue) { $version = @(& $tool --version)[0] }
               Check $tool ($LASTEXITCODE -eq 0) $version
           }
+          $python = "$(@(pyenv global)[0])".Trim()
+          Check 'newest Python' ($python -match '^3\.(\d+)' -and [int]$Matches[1] -ge 14) $python
           Check 'zed' ([bool](Get-Command zed -ErrorAction SilentlyContinue)) ''
           Check 'EDITOR' ($env:EDITOR -eq 'zed --wait') $env:EDITOR
           Check 'alias gst' ((git config alias.gst) -eq 'status') ''

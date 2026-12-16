@@ -146,6 +146,36 @@ try {
     Check 'scoop: nothing to update is not a change' $script:Changed $false
     Remove-Item function:scoop; $env:SCOOP = ''
 
+    # Version managers with nothing installed yet print one line, or none.
+    $script:Ran = @()
+    function Invoke-Tool { param($Command, [string[]]$Arguments, [switch]$AllowFailure) $script:Ran += "$Command $($Arguments -join ' ')"; $null = $AllowFailure }
+    function fnm { $script:Lines }
+    function rustup { $script:Lines }
+    function tenv { $script:Lines }
+    function pyenv { if ($args[0] -eq 'install') { '3.9.1'; '3.15.2'; '3.16.0a1'; '3.10.5' } else { $script:Lines } }
+    function Get-RunFor { param($Id, [string[]]$Lines) $script:Lines = $Lines; $script:Ran = @(); Invoke-PostInstall $Id; $script:Ran -join '; ' }
+    Check 'node: installed when fnm has none' (Get-RunFor node '* system') 'fnm install --lts; fnm default lts-latest'
+    Check 'node: existing version left alone' (Get-RunFor node '* v20.1.0 default', '* system') ''
+    Check 'node: single existing version left alone' (Get-RunFor node '* v20.1.0 default') ''
+    Check 'rust: installed when rustup has none' (Get-RunFor rust 'no installed toolchains') 'rustup default stable'
+    Check 'rust: existing toolchain left alone' (Get-RunFor rust 'stable-x86_64-pc-windows-msvc (default)') ''
+    Check 'terraform: installed when tenv has none' (Get-RunFor terraform 'No versions yet') 'tenv tf install latest; tenv tf use latest'
+    $env:PYENV = Join-Path $dir 'pyenv'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $env:PYENV 'versions/3.15.2')
+    [IO.File]::WriteAllText((Join-Path $env:PYENV 'versions\3.15.2\python.exe'.Replace('\', [IO.Path]::DirectorySeparatorChar)), '')
+    $global:LASTEXITCODE = 0
+    if ($script:OnWindows) {
+        Check 'python: list refreshed, then the newest release' (Get-RunFor python @()) 'pyenv update --ignore; pyenv install --quiet 3.15.2; pyenv global 3.15.2'
+    }
+    Check 'python: existing version left alone' (Get-RunFor python '3.12.1') ''
+    $env:PYENV = ''
+    Check 'terraform: no output at all' (Get-RunFor terraform @()) 'tenv tf install latest; tenv tf use latest'
+    Remove-Item function:Invoke-Tool, function:fnm, function:rustup, function:tenv, function:pyenv
+    $env:MACHINE_SETUP_TEST = '1'
+    . (Join-Path $PSScriptRoot '../setup-windows.ps1')
+    $env:MACHINE_SETUP_TEST = ''
+    $script:State = [pscustomobject]@{ DryRun = $false; ZedChosen = $false; GitName = 'Test Person'; GitEmail = '' }
+
     $log = Join-Path $dir 'x.log'
     [IO.File]::WriteAllText($log, ((1..60 | ForEach-Object { "line $_" }) -join "`n") + "`n$Esc[31mred$Esc[0m`n10%`r50%`rdone`n")
     $tail = Get-LogTail $log 20
