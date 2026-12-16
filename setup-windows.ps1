@@ -555,6 +555,8 @@ function Find-Installed {
     foreach ($item in $script:Items) {
         $item.Present = [bool](Test-Present $item)
         if (-not $item.Present) { continue }
+        # Stays checked, so the parts from Scoop keep getting upgrades.
+        if (@($item.Parts | Where-Object { Test-ScoopApp $_.Scoop }).Count) { continue }
         $item.Copy = "$(@($item.Parts | ForEach-Object { Get-OtherCopy $_ } | Where-Object { $_ })[0])"
         # Git stays checked: it uses the copy that's there and adds the aliases.
         if ($item.Copy -and $item.Id -ne 'git') { $item.Default = $false; $item.Chosen = $false }

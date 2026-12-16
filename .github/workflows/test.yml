@@ -57,6 +57,39 @@ jobs:
       - name: Python and uv are off by default, so test them separately
         run: ./setup-windows.ps1 -Only python,uv -NoAdmin
         shell: powershell
+      - name: Check the result in new windows
+        shell: powershell
+        run: |
+          # Only the saved settings count, as in a window the user opens.
+          $user = [Environment]::GetEnvironmentVariables('User')
+          foreach ($name in $user.Keys) { if ('Path', 'TEMP', 'TMP', 'PSModulePath' -notcontains $name) { Set-Item "Env:$name" $user[$name] } }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $check = Join-Path $env:RUNNER_TEMP 'new-window.ps1'
+          @'
+          $bad = 0
+          function Check($Name, $Ok, $Detail) {
+              if ($Ok) { Write-Host "ok    $Name  $Detail" } else { Write-Host "FAIL  $Name  $Detail"; $script:bad++ }
+          }
+          $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+          Check 'node comes from fnm' ($node -match 'fnm') $node
+          foreach ($tool in 'node', 'fnm', 'uv', 'pyenv', 'just', 'wget.exe', 'gh', 'oh-my-posh') {
+              $version = ''; $global:LASTEXITCODE = 1
+              if (Get-Command $tool -ErrorAction SilentlyContinue) { $version = @(& $tool --version)[0] }
+              Check $tool ($LASTEXITCODE -eq 0) $version
+          }
+          Check 'zed' ([bool](Get-Command zed -ErrorAction SilentlyContinue)) ''
+          Check 'EDITOR' ($env:EDITOR -eq 'zed --wait') $env:EDITOR
+          Check 'alias gst' ((git config alias.gst) -eq 'status') ''
+          Check 'Oh My Posh prompt' ("$function:prompt" -notmatch 'executionContext.SessionState.Path.CurrentLocation\)\$\(') ''
+          exit $bad
+          '@ | Set-Content $check
+          $failed = 0
+          foreach ($window in 'powershell', 'pwsh') {
+              Write-Host "== $window"
+              & $window -File $check
+              if ($LASTEXITCODE) { $failed++ }
+          }
+          exit $failed
       - name: Show logs
         if: failure()
         shell: powershell

@@ -95,10 +95,12 @@ try {
     Add-Item fromscoop 1 0x2615 'From Scoop' '' @('main/fromscoop |  |  | ')
     Add-Item handmade 1 0x2615 'Handmade' '' @('main/handmade |  |  | Handmade*')
     Add-Item missing 1 0x2615 'Missing' '' @('main/missing |  | no-such-tool | ')
+    Add-Item bundle 1 0x2615 'Bundle' '' @('main/handmade |  |  | Handmade*', 'main/fromscoop |  |  | ')
     Find-Installed
     Check 'copies: Scoop app stays checked' "$($script:Items[0].Chosen)$($script:Items[0].Copy)" 'True'
     Check 'copies: other copy is found and unchecked' "$($script:Items[1].Chosen) $($script:Items[1].Copy)" 'False Handmade App'
     Check 'copies: missing tool stays checked' "$($script:Items[2].Chosen)$($script:Items[2].Copy)" 'True'
+    Check 'copies: bundle with a Scoop part stays checked' "$($script:Items[3].Chosen)$($script:Items[3].Copy)" 'True'
 
     $script:Items.Clear()
     Add-Item python 1 0x2615 'Python' '' @('main/fromscoop |  | pyenv | ')

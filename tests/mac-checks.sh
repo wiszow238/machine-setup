@@ -127,12 +127,14 @@ add frombrew 1 x "From brew" "" "formula:frombrew"
 add handmade 1 x "Handmade" "" "formula:handmade"
 add missing 1 x "Missing" "" "formula:no-such-tool"
 add mixed 1 x "Mixed" "" "formula:handmade formula:no-such-tool"
+add bundle 1 x "Bundle" "" "formula:handmade formula:frombrew"
 detect_installed
 check "copies: Homebrew's own stays checked" "${CHOSEN[0]}${COPIES[0]}" "1"
 # shellcheck disable=SC2088
 check "copies: other copy is found and unchecked" "${CHOSEN[1]} ${COPIES[1]}" "0 ~/.local/bin/handmade"
 check "copies: missing tool stays checked" "${CHOSEN[2]}${COPIES[2]}" "1"
 check "copies: partly installed item stays checked" "${CHOSEN[3]}" "1"
+check "copies: bundle with a Homebrew part stays checked" "${CHOSEN[4]}${COPIES[4]}" "1"
 # The Dock picker, with made-up Docks. Your own Dock is never touched.
 TMP_DIR="$HOME/tmp"
 mkdir -p "$TMP_DIR" "$HOME/Applications/Ghostty.app" "$HOME/Applications/My & Café.app"

@@ -651,6 +651,16 @@ part_present() {
 }
 
 # Fills in PRESENT and COPIES, and unchecks items that came from somewhere else.
+# True if Homebrew installed any part of item number $1.
+has_brew_part() {
+  local part name
+  for part in ${SPECS[$1]}; do
+    name="${part#*:}"
+    if brew_has "${name%%:*}"; then return 0; fi
+  done
+  return 1
+}
+
 detect_installed() {
   local i part copy dir
   # Usual homes for hand-installed tools, in case the shell doesn't know them yet.
@@ -664,6 +674,8 @@ detect_installed() {
       CHOSEN[i]=0
     fi
     if item_present "$i"; then PRESENT[i]=1; elif [[ "${IDS[i]}" != java ]]; then continue; fi
+    # Stays checked, so the parts from Homebrew keep getting upgrades.
+    if has_brew_part "$i"; then continue; fi
     for part in ${SPECS[i]}; do
       if copy="$(other_copy "$part")"; then
         COPIES[i]="$copy"; break

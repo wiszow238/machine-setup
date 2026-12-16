@@ -19,7 +19,7 @@
 
 ## Every install step
 - Installs the latest version, upgrades what Homebrew or Scoop installed earlier, and is safe to run again.
-- Never adds a second copy of something installed another way. Such items start unchecked and say where the copy is. Only `git` stays checked, for its aliases.
+- Never adds a second copy of something installed another way. Such items start unchecked and say where the copy is. The exceptions that stay checked are `git`, for its aliases, and bundles where Homebrew or Scoop installed at least one part.
 - Leaves alone pinned packages, existing language versions and an existing Zed keymap.
 - Works when only its extra setup runs, because the tool came from somewhere else.
 - Don't pin versions. The exception is `JAVA_LTS` in the Mac script, because Homebrew has no "latest LTS" Java.
