@@ -41,6 +41,7 @@ define_items() {
   section "Mac settings"
   add fnkeys 1 🎹 "Function keys" "F1, F2... work without fn" ""
   add dock 1 🚢 "Small hidden Dock" "small icons, hides by itself" ""
+  add dockapps 1 🧲 "Dock apps" "pick what shows in your Dock" ""
   add finder 1 📑 "Finder list view" "opens folders as lists" ""
 
   section "Containers"
@@ -174,6 +175,13 @@ MACOS_MAJOR="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
 MACOS_MAJOR="${MACOS_MAJOR:-0}"
 UNCHANGED_CODE=10
 DOCK_SIZE=33
+DOCK_DOMAIN=com.apple.dock
+DOCK_SYSTEM_LIST=/System/Library/CoreServices/Dock.app/Contents/Resources/default.plist
+# What a new Mac's Dock keeps. Ghostty is added when it's installed.
+DOCK_KEEP="Apps|Safari|Calendar|Notes|System Settings|Ghostty"
+DOCK_NAMES=()
+DOCK_PATHS=()
+DOCK_SHOW=()
 # Where zsh reads its settings. Asking zsh also finds a ZDOTDIR set in .zshenv.
 ZSH_DIR="$(zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' 2>/dev/null | tail -1)"
 [[ -d "$ZSH_DIR" ]] || ZSH_DIR="$HOME"
@@ -398,7 +406,9 @@ draw_checklist() {
 
   frame_start
   frame_line " ${BOLD}${I_ROCKET}What should this Mac have?${RESET}  ${DIM}${count} selected"
-  frame_line " ${DIM}up/down move   space toggle   a all   n none   d defaults   enter go   q quit"
+  if ((COLS >= 78)); then
+    frame_line " ${DIM}up/down move   space toggle   a all   n none   d defaults   enter go   q quit"
+  else frame_line " ${DIM}space toggle  enter go  q quit"; fi
   if ((top > 0)); then frame_line "   ${DIM}... more above"; else frame_line ""; fi
   for ((i = top; i < top + view && i < row; i++)); do frame_line "${lines[i]}"; done
   if ((top + view < row)); then frame_line "   ${DIM}... more below"; fi
@@ -413,43 +423,146 @@ set_all() {
   done
 }
 
+DOCK_MIN_CELL=18
+DOCK_PER_ROW=1
+draw_dock_picker() {
+  local cursor="$1" n=${#DOCK_NAMES[@]} i count=0 row rows view top line name box room full="" lines=() cell
+  term_size
+  # As many as fit, spread over the whole width.
+  DOCK_PER_ROW=$(((COLS - 1) / DOCK_MIN_CELL))
+  ((DOCK_PER_ROW > n)) && DOCK_PER_ROW=$n
+  ((DOCK_PER_ROW < 1)) && DOCK_PER_ROW=1
+  cell=$(((COLS - 1) / DOCK_PER_ROW))
+  room=$((cell - ${#BOX_ON} - 4))
+  ((room < 1)) && room=1
+  rows=$(((n + DOCK_PER_ROW - 1) / DOCK_PER_ROW))
+  for ((row = 0; row < rows; row++)); do
+    line=" "
+    for ((i = row * DOCK_PER_ROW; i < (row + 1) * DOCK_PER_ROW && i < n; i++)); do
+      name="${DOCK_NAMES[i]}"
+      case "$name" in
+        "System Settings") name=Settings ;;
+        "Visual Studio Code") name="VS Code" ;;
+        "Microsoft "* | "Google "*) name="${name#* }" ;;
+      esac
+      if ((${#name} > room)); then
+        ((i == cursor)) && full="${DOCK_NAMES[i]}"
+        name="${name:0:room}"
+      fi
+      if ((DOCK_SHOW[i])); then
+        box="${GREEN}${BOX_ON}${RESET}"
+        count=$((count + 1))
+      else box="$BOX_OFF"; fi
+      if ((i == cursor)); then
+        line="$line${YELLOW}${POINTER}${RESET} $box ${BOLD}$name${RESET}"
+      else line="$line  $box $name"; fi
+      # Not padded by printf, which counts bytes in bash 3.2.
+      line="$line$(printf '%*s' "$((room - ${#name} + 1))" "")"
+    done
+    lines[row]="$line"
+  done
+
+  view=$((ROWS - 4))
+  ((view < 1)) && view=1
+  top=$((cursor / DOCK_PER_ROW - view / 2))
+  ((top > rows - view)) && top=$((rows - view))
+  ((top < 0)) && top=0
+
+  frame_start
+  frame_line " ${BOLD}What goes in your Dock?${RESET}  ${DIM}${count} of ${n} showing"
+  if ((COLS >= 70)); then
+    frame_line " ${DIM}arrows move   space show/hide   a all   n none   enter go   q quit"
+  else frame_line " ${DIM}space show/hide  enter go  q quit"; fi
+  if ((top > 0)); then
+    frame_line "   ${DIM}... more above   $full"
+  else frame_line "   ${DIM}$full"; fi
+  for ((row = top; row < top + view && row < rows; row++)); do frame_line "${lines[row]}"; done
+  if ((top + view < rows)); then frame_line "   ${DIM}... more below"; fi
+  frame_show
+}
+
+dock_picker() {
+  local cursor=0 i n=${#DOCK_NAMES[@]}
+  ((n)) || return 0
+  enter_screen
+  trap - INT # see checklist
+  while :; do
+    draw_dock_picker "$cursor"
+    read_key || break
+    case "$KEY" in
+      enter) break ;;
+      h) cursor=$(((cursor + n - 1) % n)) ;;
+      l) cursor=$(((cursor + 1) % n)) ;;
+      k) if ((cursor >= DOCK_PER_ROW)); then cursor=$((cursor - DOCK_PER_ROW)); fi ;;
+      j) if ((cursor + DOCK_PER_ROW < n)); then cursor=$((cursor + DOCK_PER_ROW)); fi ;;
+      ' ') DOCK_SHOW[cursor]=$((1 - DOCK_SHOW[cursor])) ;;
+      a) for ((i = 0; i < n; i++)); do DOCK_SHOW[i]=1; done ;;
+      n) for ((i = 0; i < n; i++)); do DOCK_SHOW[i]=0; done ;;
+      q) quit_screen ;;
+    esac
+  done
+  end_screen
+}
+
+# Puts the next key in KEY: a letter, "enter", or h j k l for the arrows. KEY is
+# empty when the window changed size and needs drawing again.
+# Fails if the user interrupted or the terminal went away.
+read_key() {
+  local rest="" rows="$ROWS" cols="$COLS"
+  KEY=""
+  # Wakes up every second to look for a new window size.
+  while ! IFS= read -rsn1 -t 1 -u 3 KEY; do
+    KEY=""
+    stty size <&3 >/dev/null 2>&1 || INTERRUPTED=1
+    term_size
+    if ((INTERRUPTED || ROWS != rows || COLS != cols)); then
+      ((! INTERRUPTED)); return
+    fi
+  done
+  if [[ -z "$KEY" ]]; then
+    KEY=enter
+  elif [[ "$KEY" == "$ESC" ]]; then
+    IFS= read -rsn2 -t 1 -u 3 rest
+    case "$rest" in
+      '[A' | 'OA') KEY=k ;;
+      '[B' | 'OB') KEY=j ;;
+      '[C' | 'OC') KEY=l ;;
+      '[D' | 'OD') KEY=h ;;
+      *) KEY="" ;;
+    esac
+  fi
+  ((! INTERRUPTED))
+}
+
 checklist() {
-  local cursor=0 key rest n=${#IDS[@]}
+  local cursor=0 n=${#IDS[@]}
   enter_screen
   # A handler would make bash 3.2 ignore Ctrl-C while it waits for a key. Without
   # one, Ctrl-C ends the script and cleanup restores the screen.
   trap - INT
   while :; do
     draw_checklist "$cursor"
-    key=""
-    # Fails on a signal (such as a resize) or when the terminal goes away.
-    if ! IFS= read -rsn1 -u 3 key; then
-      ((INTERRUPTED)) && break
-      stty size <&3 >/dev/null 2>&1 || {
-        INTERRUPTED=1; break
-      }
-    elif [[ -z "$key" ]]; then
-      break
-    fi
-    ((INTERRUPTED)) && break
-    if [[ "$key" == "$ESC" ]]; then
-      rest=""
-      IFS= read -rsn2 -t 1 -u 3 rest
-      case "$rest" in '[A' | 'OA') key=k ;; '[B' | 'OB') key=j ;; *) key="" ;; esac
-    fi
-    case "$key" in
+    read_key || break
+    case "$KEY" in
+      enter) break ;;
       k) cursor=$(((cursor + n - 1) % n)) ;;
       j) cursor=$(((cursor + 1) % n)) ;;
       ' ') [[ -n "${UNAVAIL[cursor]}" ]] || CHOSEN[cursor]=$((1 - CHOSEN[cursor])) ;;
       a) set_all 1 ;;
       n) set_all 0 ;;
       d) set_all default ;;
-      q)
-        leave_screen
-        say "${I_WAVE}Nothing was changed. Bye!"; exit 0
-        ;;
+      q) quit_screen ;;
     esac
   done
+  end_screen
+}
+
+quit_screen() {
+  leave_screen
+  say "${I_WAVE}Nothing was changed. Bye!"; exit 0
+}
+
+end_screen() {
   leave_screen
   trap 'INTERRUPTED=1' INT
   if ((INTERRUPTED)); then
@@ -774,6 +887,130 @@ post_dock() {
   run killall Dock || say "The Dock isn't running, so this applies at the next login"
 }
 
+# Prints the app path of every Dock entry, one per line, in order. Entries that
+# aren't apps, such as spacers, print an empty line.
+dock_tiles() {
+  local list="$1" count i url
+  count="$(plutil -extract persistent-apps raw -o - "$list" 2>/dev/null)" || return 1
+  for ((i = 0; i < count; i++)); do
+    url="$(plutil -extract "persistent-apps.$i.tile-data.file-data._CFURLString" raw -o - "$list" 2>/dev/null)" || url=""
+    if [[ "$url" == file://* ]]; then
+      url="${url#file://}"
+      url="$(printf '%b' "${url//%/\\x}")"
+    fi
+    printf '%s\n' "${url%/}"
+  done
+}
+
+app_name() {
+  local name="${1##*/}"
+  name="${name%.app}"
+  printf '%s' "${name% Creator Studio}"
+}
+
+add_dock_option() {
+  local n=${#DOCK_NAMES[@]}
+  DOCK_NAMES[n]="$(app_name "$1")"
+  DOCK_PATHS[n]="$1"
+  DOCK_SHOW[n]="$2"
+}
+
+# True if the Dock still has exactly the apps macOS put there.
+dock_is_new() {
+  local current="$1" standard="$2" path name names="" standard_names=""
+  [[ -n "$standard" ]] || return 1
+  while IFS= read -r path; do standard_names="$standard_names$(app_name "$path")"$'\n'; done <<<"$standard"
+  while IFS= read -r path; do
+    in_list "$(app_name "$path")" "$standard_names" || return 1
+    names="$names$(app_name "$path")"$'\n'
+  done <<<"$current"
+  while IFS= read -r path; do
+    name="$(app_name "$path")"
+    # macOS hides iPhone Mirroring in some regions.
+    if [[ -d "$path" && "$name" != "iPhone Mirroring" ]] && ! in_list "$name" "$names"; then return 1; fi
+  done <<<"$standard"
+}
+
+# Fills the picker. A new Dock offers everything macOS puts there, with only
+# DOCK_KEEP on. A Dock you've changed offers just what's in it, as it is now.
+load_dock_options() {
+  local list="$TMP_DIR/dock.plist" current="" standard path name ghostty i
+  DOCK_NAMES=()
+  DOCK_PATHS=()
+  DOCK_SHOW=()
+  standard="$(dock_tiles "$DOCK_SYSTEM_LIST")"
+  defaults export "$DOCK_DOMAIN" "$list" 2>/dev/null
+  if ! current="$(dock_tiles "$list")"; then current="$standard"; fi
+  if ((DEMO)) || { [[ -n "$current" ]] && dock_is_new "$current" "$standard"; }; then
+    while IFS= read -r path; do
+      name="$(app_name "$path")"
+      [[ -d "$path" ]] || continue
+      if [[ "$name" == "iPhone Mirroring" && "$current" != *"/iPhone Mirroring.app"* ]]; then continue; fi
+      add_dock_option "$path" "$([[ "|$DOCK_KEEP|" == *"|$name|"* ]] && echo 1 || echo 0)"
+    done <<<"$standard"
+    i=1
+  else
+    while IFS= read -r path; do
+      if [[ -n "$path" ]]; then add_dock_option "$path" 1; fi
+    done <<<"$current"
+    i=0
+  fi
+  # Offered if it's here or about to be installed.
+  if [[ "$current" != *"/Ghostty.app"* ]] && { app_exists Ghostty.app || is_chosen ghostty || ((DEMO)); }; then
+    ghostty=/Applications/Ghostty.app
+    if [[ ! -d "$ghostty" && -d "$HOME$ghostty" ]]; then ghostty="$HOME$ghostty"; fi
+    add_dock_option "$ghostty" "$i"
+  fi
+}
+
+post_dockapps() {
+  local list="$TMP_DIR/dock-now.plist" current i n=0 path name wanted different=0 tile entries=()
+  defaults export "$DOCK_DOMAIN" "$list" || return 1
+  current="$(dock_tiles "$list")" || current=""
+  # Entries that stay are copied as they are, in the same order.
+  if [[ -n "$current" || "$(plutil -extract persistent-apps raw -o - "$list" 2>/dev/null)" == 1 ]]; then
+    while IFS= read -r path; do
+      wanted=1
+      for ((i = 0; i < ${#DOCK_PATHS[@]}; i++)); do
+        if [[ -n "$path" && "${DOCK_PATHS[i]##*/}" == "${path##*/}" ]]; then wanted="${DOCK_SHOW[i]}"; fi
+      done
+      if ((wanted)); then
+        tile="$(plutil -extract "persistent-apps.$n" xml1 -o - "$list" | sed -e '/^<?xml/d' -e '/^<!DOCTYPE/d' -e 's/<plist[^>]*>//' -e 's/<\/plist>//')"
+        [[ "$tile" == *"<dict>"* ]] || {
+          say "ERROR: couldn't read the Dock's current apps, so nothing was changed"; return 1
+        }
+        entries[${#entries[@]}]="$tile"
+      else
+        different=1
+        say "Removing $(app_name "$path")"
+      fi
+      n=$((n + 1))
+    done <<<"$current"
+  fi
+  for ((i = 0; i < ${#DOCK_PATHS[@]}; i++)); do
+    path="${DOCK_PATHS[i]}"
+    name="${DOCK_NAMES[i]}"
+    if ((! DOCK_SHOW[i])) || [[ $'\n'"$current"$'\n' == *"/${path##*/}"$'\n'* ]]; then continue; fi
+    if [[ ! -d "$path" ]] && ((! DRY_RUN)); then
+      say "$name isn't installed, so it wasn't added"; continue
+    fi
+    different=1
+    say "Adding $name"
+    path="${path//&/&amp;}"
+    entries[${#entries[@]}]="<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${path//</&lt;}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+  done
+  if ((! different)); then
+    say "The Dock already shows the apps you picked"; return 0
+  fi
+  CHANGED=1
+  if ((DRY_RUN)); then
+    say "would update the apps in the Dock"; return 0
+  fi
+  # Not through "run", which would fill the log with these long entries.
+  defaults write "$DOCK_DOMAIN" persistent-apps -array ${entries[@]+"${entries[@]}"} || return 1
+  run killall Dock || say "The Dock isn't running, so this applies at the next login"
+}
+
 finder_done() { [[ "$(pref com.apple.finder FXPreferredViewStyle)" == Nlsv ]]; }
 
 post_finder() {
@@ -1001,7 +1238,6 @@ tail_log() {
 
 progress_bar() {
   local cells=$((COLS - 52)) filled c colours=(39 38 44 43 49 48 84 83 119 118)
-  ((cells > 20)) && cells=20
   ((cells < 4)) && cells=4
   filled=$(($1 * cells / $2))
   BAR=""
@@ -1058,7 +1294,6 @@ draw_progress() {
   for (( ; q < ${#rows[@]}; q++)); do frame_line "${rows[q]}"; done
 
   room=$((COLS - 18))
-  ((room > 60)) && room=60
   ((room < 1)) && room=1
   rule="$(printf '%*s' "$room" '')"
   rule="${rule// /$RULE}"
@@ -1454,6 +1689,11 @@ main() {
   done
   if ((! ${#QUEUE[@]})); then
     say "${I_WAVE}Nothing selected, so nothing to do. Bye!"; exit 0
+  fi
+
+  if ((DEMO)) || is_chosen dockapps; then
+    load_dock_options
+    if ((INTERACTIVE && ! ASSUME_YES)); then dock_picker; fi
   fi
 
   say "${BOLD}${I_WAVE}Let's set up this Mac!${RESET}"

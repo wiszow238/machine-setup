@@ -42,6 +42,7 @@ If Windows says running scripts is disabled, that is a company policy. Ask IT to
 | 🧰 CLI basics | **jq, wget, watch, just** | **jq, wget, just** |
 | 👯 Pair programming | Tuple | |
 | 🚢 Small Dock that hides itself | **on** | |
+| 🧲 Dock apps | **pick from a list** | |
 | 📑 Finder list view | **on** | |
 | 🎹 F1, F2... as function keys | **on** | (set in the PC's BIOS) |
 | 🔄 Daily Homebrew upgrades | **on** | |
@@ -79,6 +80,7 @@ Running it again is safe. Anything already up to date is skipped. Your `.zshrc` 
 - **Running it again** upgrades the items you pick if Homebrew or Scoop installed them. On a Mac, open apps may close and reopen, including Docker Desktop.
 - **Copies installed another way** (by IT or npm, for example) are found and left unchecked, and the script tells you where they are. It never adds a second copy. If you tick one anyway, only its extra setup runs. Git is the exception: it stays checked so you still get the aliases.
 - **Left alone:** pinned Homebrew packages, a Zed keymap you already chose, and Node, Python, Ruby, Rust or Terraform versions you already have, since projects may depend on them.
+- **Dock apps** opens a second list. On a new Mac it offers everything macOS puts in the Dock, with Apps, Safari, Calendar, Notes, System Settings and Ghostty on. If you've already changed your Dock, it shows what's there now, plus Ghostty, and nothing changes unless you change it. With `--yes` there's no list: a new Dock gets those six apps and one you've changed is left alone.
 - **Brew auto-update** upgrades everything Homebrew installed once a day, including things this script didn't install. It uses a community add-on, [domt4/autoupdate](https://github.com/DomT4/homebrew-autoupdate). Apps that update themselves are skipped, so it won't close them while you work. That setting lives in `~/.homebrew/brew.env` and also applies when you run `brew upgrade` yourself.
   - Turn it off: `brew autoupdate delete`
   - Keep one package at its current version: `brew pin NAME`

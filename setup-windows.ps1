@@ -452,7 +452,7 @@ function Show-Checklist {
     $top = [Math]::Max(0, [Math]::Min($cursorRow - [Math]::Floor($view / 2), $lines.Count - $view))
     $frame = @(
         " $($script:Bold)$($script:Rocket)What should this PC have?$($script:Reset)  $($script:Dim)$count selected"
-        " $($script:Dim)up/down move   space toggle   a all   n none   d defaults   enter go   q quit"
+        " $($script:Dim)$(if ($script:Cols -ge 78) { 'up/down move   space toggle   a all   n none   d defaults   enter go   q quit' } else { 'space toggle  enter go  q quit' })"
     )
     if ($top -gt 0) { $frame += "   $($script:Dim)... more above" } else { $frame += '' }
     for ($i = $top; $i -lt [Math]::Min($top + $view, $lines.Count); $i++) { $frame += $lines[$i] }
@@ -480,6 +480,10 @@ function Read-Checklist {
     try {
         while ($true) {
             Show-Checklist $cursor
+            # Draws again if the window changes size while waiting.
+            $size = "$($script:Rows) $($script:Cols)"
+            while (-not [Console]::KeyAvailable -and "$($script:Rows) $($script:Cols)" -eq $size) { Start-Sleep -Milliseconds 50; Update-WindowSize }
+            if (-not [Console]::KeyAvailable) { continue }
             $key = [Console]::ReadKey($true)
             if (Test-CtrlC $key) { return $false }
             if ($key.Key -eq [ConsoleKey]::Enter) { return $true }
@@ -942,7 +946,7 @@ function Get-LogTail {
 
 function Get-Bar {
     param($Done, $Total)
-    $cells = [Math]::Max(4, [Math]::Min(20, $script:Cols - 52))
+    $cells = [Math]::Max(4, $script:Cols - 52)
     $filled = [Math]::Floor($Done * $cells / $Total)
     $colours = 39, 38, 44, 43, 49, 48, 84, 83, 119, 118
     $bar = ''
@@ -987,7 +991,7 @@ function Show-Progress {
     if ($line) { $rows += $line }
     $frame += @($rows | Select-Object -Last 3)
 
-    $frame += "  $($script:Dim)$($script:Rule * 2) $($script:LogIcon)live log $($script:Rule * [Math]::Max(1, [Math]::Min(60, $script:Cols - 18)))"
+    $frame += "  $($script:Dim)$($script:Rule * 2) $($script:LogIcon)live log $($script:Rule * [Math]::Max(1, $script:Cols - 18))"
     $room = [Math]::Min(20, $script:Rows - $frame.Count)
     if ($room -gt 0) {
         $max = [Math]::Max(1, $script:Cols - 4)

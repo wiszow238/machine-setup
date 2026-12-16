@@ -133,4 +133,54 @@ check "copies: Homebrew's own stays checked" "${CHOSEN[0]}${COPIES[0]}" "1"
 check "copies: other copy is found and unchecked" "${CHOSEN[1]} ${COPIES[1]}" "0 ~/.local/bin/handmade"
 check "copies: missing tool stays checked" "${CHOSEN[2]}${COPIES[2]}" "1"
 check "copies: partly installed item stays checked" "${CHOSEN[3]}" "1"
+# The Dock picker, with made-up Docks. Your own Dock is never touched.
+TMP_DIR="$HOME/tmp"
+mkdir -p "$TMP_DIR" "$HOME/Applications/Ghostty.app" "$HOME/Applications/My & Café.app"
+DOCK_DOMAIN="$HOME/dock.plist"
+# Called by post_dockapps.
+# shellcheck disable=SC2329
+killall() { :; }
+tile() { printf '<dict><key>GUID</key><integer>7</integer><key>tile-data</key><dict><key>book</key><data>AAEC</data><key>file-data</key><dict><key>_CFURLString</key><string>%s</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>' "$1"; }
+dock_now() {
+  defaults export "$DOCK_DOMAIN" "$TMP_DIR/check.plist"
+  dock_tiles "$TMP_DIR/check.plist" | while IFS= read -r path; do printf '%s|' "$(app_name "$path")"; done
+}
+picker_now() { for ((i = 0; i < ${#DOCK_NAMES[@]}; i++)); do ((DOCK_SHOW[i] == $1)) && printf '%s|' "${DOCK_NAMES[i]}"; done; }
+
+new=()
+while IFS= read -r path; do
+  if [[ -d "$path" ]]; then new[${#new[@]}]="$(tile "file://${path// /%20}/")"; fi
+done <<<"$(dock_tiles "$DOCK_SYSTEM_LIST")"
+defaults write "$DOCK_DOMAIN" persistent-apps -array "${new[@]}"
+load_dock_options
+check "dock: new Mac keeps these" "$(picker_now 1)" "Apps|Safari|Calendar|Notes|System Settings|Ghostty|"
+check "dock: new Mac offers the rest" "$([[ "$(picker_now 0)" == *"Mail|"*"Music|"* ]] && echo yes)" "yes"
+(DRY_RUN=1 && post_dockapps) >/dev/null
+check "dock: dry run changes nothing" "$(defaults read "$DOCK_DOMAIN" persistent-apps | grep -c GUID)" "${#new[@]}"
+(post_dockapps) >/dev/null
+check "dock: new Mac result" "$(dock_now)" "Apps|Safari|Calendar|Notes|System Settings|Ghostty|"
+check "dock: kept entries are copied whole" "$(defaults read "$DOCK_DOMAIN" persistent-apps | grep -cE 'GUID|book')" "10"
+CHANGED=0
+load_dock_options
+post_dockapps >/dev/null
+check "dock: second run changes nothing" "$CHANGED $(picker_now 1)" "0 Apps|Safari|Calendar|Notes|System Settings|Ghostty|"
+check "dock: second run offers only what's there" "$(picker_now 0)" ""
+
+defaults write "$DOCK_DOMAIN" persistent-apps -array "$(tile "file:///System/Applications/Mail.app/")" \
+  '<dict><key>tile-type</key><string>spacer-tile</string></dict>' "$(tile "file://$HOME/Applications/My%20&amp;%20Caf%C3%A9.app/")"
+load_dock_options
+check "dock: changed Dock shows its own apps" "$(picker_now 1)" "Mail|My & Café|"
+check "dock: changed Dock offers Ghostty, off" "$(picker_now 0)" "Ghostty|"
+DOCK_SHOW=(0 1 1)
+post_dockapps >/dev/null
+check "dock: spacers and other apps stay" "$(dock_now)" "|My & Café|Ghostty|"
+
+defaults write "$DOCK_DOMAIN" persistent-apps -array
+load_dock_options
+check "dock: an empty Dock counts as changed" "$(picker_now 1)/$(picker_now 0)" "/Ghostty|"
+defaults delete "$DOCK_DOMAIN" persistent-apps
+load_dock_options
+check "dock: never opened counts as new" "$(picker_now 1)" "Apps|Safari|Calendar|Notes|System Settings|Ghostty|"
+post_dockapps >/dev/null
+check "dock: never opened result" "$(dock_now)" "Apps|Safari|Calendar|Notes|System Settings|Ghostty|"
 exit "$bad"
