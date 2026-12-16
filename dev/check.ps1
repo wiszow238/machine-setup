@@ -23,6 +23,9 @@ function Show-Result {
 
 function Test-Run {
     param($Name, [string[]]$Arguments)
+    # GitHub sets this to Stop, and Windows PowerShell then quits at the first
+    # line a program prints to stderr. The exit code decides instead.
+    $ErrorActionPreference = 'Continue'
     $output = & $shell -NoProfile -File @Arguments 2>&1 | ForEach-Object { "$_" }
     if ($LASTEXITCODE) { Show-Result $Name (@("exit code $LASTEXITCODE") + $output) } else { Show-Result $Name }
 }

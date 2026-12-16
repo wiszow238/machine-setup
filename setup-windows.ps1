@@ -613,7 +613,7 @@ function Get-ToolOutput {
 
 function Get-ScoopVersion {
     param($Package)
-    try { (Get-Content -Raw (Join-Path (Get-ScoopRoot) "apps/$(($Package -split '/')[-1])/current/manifest.json") | ConvertFrom-Json).version } catch { '' }
+    try { (Get-Content -Raw (Join-Path (Get-ScoopRoot) "apps/$(($Package -split '/')[-1])/current/manifest.json") -ErrorAction Stop | ConvertFrom-Json).version } catch { '' }
 }
 
 function Update-ScoopApp {
